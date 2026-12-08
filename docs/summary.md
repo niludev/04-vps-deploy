@@ -1,11 +1,17 @@
 # Summary
 
-Topic: cloud concepts and first contact with my VPS.
 Project: `02-vps-deploy`.
 
-This file collects what I did, the commands, the concepts and the rules. I should rewrite the key ideas in my own words in `docs/week5-notes.md`.
+This file collects, block by block, what I did, the commands, the concepts and the rules.
+
+| Block | Topic |
+|---|---|
+| 1 | Cloud concepts and first contact with my VPS |
+| 2 | Non-root admin user and key login |
 
 ---
+
+# Block 1: Cloud concepts and first contact with my VPS
 
 ## 1. The big idea
 
@@ -290,3 +296,131 @@ Other rules:
 | Explanations without an intro | Tables first confused me | Always: plain explanation first, then table or command |
 
 ---
+
+# Block 2: Non-root admin user and key login
+
+## 13. What is root?
+
+- The superuser (UID 0). No limits, no "are you sure?".
+- Exists on every Linux server with the same name.
+- On my VPS, Contabo gave me only `root` (section 5).
+
+---
+
+## 14. Least privilege
+
+- Every user or program gets only the access it needs.
+- If it is hacked or makes a mistake, the damage stays small.
+
+---
+
+## 15. Why not work as root every day?
+
+| | Login as root | Own user + sudo |
+|---|---|---|
+| Audit trail | Only "root" is logged | My name + command + time are logged |
+| Mistakes | Every command has full power | Full power only for one command |
+| Who can do it | Anyone with the root password | Only members of the `sudo` group |
+
+Check the trail: `journalctl _COMM=sudo`
+
+---
+
+## 16. Why bots try root first
+
+- `root` exists everywhere, so bots only need to guess the password (I saw this in section 10).
+- With root login off (block 3), they must guess the username AND have my key.
+
+---
+
+## 17. Three identities on my server
+
+Same idea, different layers. Do not mix them up.
+
+| Identity | Layer | Job | SSH login | sudo | Created in |
+|---|---|---|---|---|---|
+| My admin user | Linux | A human who manages the server | Yes (key only) | Yes | Block 2 |
+| `appsvc` | Linux | Runs the `app-sample` process | No | No | Block 5 |
+| `appuser` | PostgreSQL (role) | The app uses it to connect to the database | No | No | Week 4 |
+
+Service user details:
+
+| | My admin user | `appsvc` |
+|---|---|---|
+| Who | A human | A program |
+| Shell | `/bin/bash` | `/usr/sbin/nologin` |
+| Home | `/home/<my-name>` | None, only `/opt/app-sample` |
+
+Why the name `appsvc`: `svc` = service. `appuser` stays the database role, so the two are not confused.
+
+---
+
+## 18. If I skip this
+
+- One typo as root can break the whole server.
+- A hacked app running as root = the whole server is hacked.
+- No record of who did what.
+
+---
+
+## 19. My prediction
+
+If someone hacks `app-sample` through a bug, they get the rights of the Linux user that runs the process.
+
+- If it runs as `appsvc`, can the attacker read `/etc/shadow`?
+  I expect: No. `/etc/shadow` (password hashes) is readable only by root and the `shadow` group.
+  But the attacker CAN read what `appsvc` can read: the app files and `/etc/app-sample/app.env`
+  (the database password). So least privilege makes the damage small, not zero.
+- If it runs as root?
+  I expect: Yes. Root can read `/etc/shadow`, change any file, add users and own the whole server.
+ 
+Check later (block 5): `ls -l /etc/shadow` and `sudo -u appsvc cat /etc/shadow`
+(I expect "Permission denied").
+
+---
+
+## 20. Commands I used
+
+### first look at the server
+
+| Command | What it does |
+|---|---|
+| `ssh root@<IP>` | Log in to the server as root (password, first time only) |
+| `cat /etc/os-release` | Show the OS name and version |
+| `uptime -p` | How long the server has been running |
+| `ss -tln` | Show open TCP ports that wait for connections (`-t` TCP, `-l` listening, `-n` numbers) |
+| `ufw status` | Is the firewall inside the server on or off |
+| `timeout 20 journalctl -u ssh -n 15 --no-pager` | Last 15 lines of the SSH log; stop after 20 seconds |
+| `timeout 60 journalctl -u ssh --since today --no-pager \| grep -c "Failed password"` | Count today's failed password logins |
+| `lastb \| wc -l` | Count failed logins in the current `btmp` file |
+
+### admin user and key login
+
+| Command | Where | What it does |
+|---|---|---|
+| `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_contabo -C "nilu-wsl-to-contabo"` | WSL | Make a new key pair with a clear name and a comment |
+| `nano ~/.ssh/config` | WSL | `Host contabo` block: IP, user, key, `IdentitiesOnly yes` |
+| `chmod 600 ~/.ssh/config` | WSL | Only I can read and write the config |
+| `cat ~/.ssh/id_ed25519_contabo.pub` | WSL | Show the public key to copy it |
+| `type ssh` | WSL | Show which `ssh` runs (here: alias to `ssh.exe`) |
+| `\ssh contabo` | WSL | Run Linux ssh, skip the alias |
+| `adduser <admin>` | Server (root) | Create a user with home folder and password |
+| `usermod -aG sudo <admin>` | Server (root) | Add the user to the `sudo` group (`-a` = add, do not replace) |
+| `id <admin>` | Server | Show user id and groups |
+| `mkdir -p /home/<admin>/.ssh` | Server (root) | Create the `.ssh` folder |
+| `nano /home/<admin>/.ssh/authorized_keys` | Server (root) | Paste my public key |
+| `chmod 700 /home/<admin>/.ssh` | Server (root) | Folder: only the owner can read, write, enter |
+| `chmod 600 /home/<admin>/.ssh/authorized_keys` | Server (root) | File: only the owner can read and write |
+| `chown -R <admin>:<admin> /home/<admin>` | Server (root) | Give the home folder and everything in it to the user |
+| `ls -la` / `ls -ld` | Server | Show permissions and owner (`-d` = the folder itself) |
+| `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` | Server | Show the server's fingerprint, to compare before `yes` |
+| `whoami` | Server | Which user runs this command |
+| `sudo whoami` | Server | Run one command as root (prints `root`) |
+| `sudo -k` | Server | Forget the saved sudo password |
+| `sudo journalctl _COMM=sudo -n 10 --no-pager` | Server | Last 10 sudo log lines: who, where, what |
+| `sudo apt update` | Server | Get the list of new package versions (installs nothing) |
+| `apt list --upgradable` | Server | Show packages that can be updated |
+| `sudo apt upgrade` | Server | Install the updates |
+| `ls /var/run/reboot-required` | Server | If the file exists, the server needs a reboot |
+| `uname -r` | Server | Kernel version that runs now |
+| `sudo reboot` | Server | Restart the server |

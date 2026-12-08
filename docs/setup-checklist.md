@@ -72,3 +72,18 @@ To read the last log lines:
 ```bash
 timeout 20 journalctl -u ssh -n 15 --no-pager
 ```
+
+## Admin user and key login
+| # | Where | Command | Expected |
+|---|---|---|---|
+| 1 | Local (WSL) | `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_<servername> -C "<name>"` | 2 files, private key `-rw-------` |
+| 2 | Local (WSL) | `~/.ssh/config` with `Host contabo`, `chmod 600` | |
+| 3 | Server (root) | `adduser <admin>` (BEFORE creating .ssh) | home owned by `<admin>` |
+| 4 | Server (root) | `usermod -aG sudo <admin>` + `id <admin>` | `sudo` in groups |
+| 5 | Server (root) | `.ssh` 700, `authorized_keys` 600, `chown -R <admin>:<admin>` | `drwx------` / `-rw-------` |
+| 6 | Local (new window) | `\ssh contabo` | passphrase prompt, no password prompt |
+| 7 | Server | `sudo whoami` | `root` |
+| 8 | Server | `sudo apt update && sudo apt upgrade` | no upgradable packages left |
+| 9 | Server | `ls /var/run/reboot-required` -> `sudo reboot` if present | `uname -r` shows new kernel |
+
+Note: in my WSL, `ssh` is an alias to Windows `ssh.exe`. Use `\ssh` for the VPS.
