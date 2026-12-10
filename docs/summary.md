@@ -211,15 +211,15 @@ The fingerprint is like the ID of the server. If someone stands in the middle an
 
 ## 9. How to read a log line
 
-`Dec 07 14:11:08 vmd209936 sshd[1733]: Failed password for root from 103.77.173.222 port 45286 ssh2`
+`Dec 07 14:11:08 <hostname> sshd[1733]: Failed password for root from <BOT-IP> port 45286 ssh2`
 
 | Part | Meaning |
 |---|---|
 | `Dec 07 14:11:08` | Date and time |
-| `vmd209936` | Name of my server |
+| `<hostname>` | Name of my server |
 | `sshd[1733]` | The SSH program, process number 1733 (new for each connection) |
 | `Failed password for root` | Wrong password for user `root` |
-| `from 103.77.173.222` | IP of the one who tried |
+| `from <BOT-IP>` | IP of the one who tried |
 | `port 45286`, `ssh2` | Not important |
 
 Message types:
@@ -234,7 +234,7 @@ Message types:
 | `Connection closed by IP port` | Connected and left without trying (scanner) |
 | `Received disconnect` | The attacker's program hung up |
 
-`lastb` line: `root  ssh:notty  103.77.173.222  Mon Dec 7 14:11 - 14:11 (00:00)`
+`lastb` line: `root  ssh:notty  <BOT-IP>  Mon Dec 7 14:11 - 14:11 (00:00)`
 `ssh:notty` means through SSH and without a terminal, so no session was opened.
 
 ---
