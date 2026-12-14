@@ -87,3 +87,66 @@ timeout 20 journalctl -u ssh -n 15 --no-pager
 | 9 | Server | `ls /var/run/reboot-required` -> `sudo reboot` if present | `uname -r` shows new kernel |
 
 Note: in my WSL, `ssh` is an alias to Windows `ssh.exe`. Use `\ssh` for the VPS.
+
+
+## SSH hardening
+| # | Where | Command | Expected |
+|---|---|---|---|
+| 1 | Contabo panel | Create a snapshot | A recovery point exists |
+| 2 | Server | `sudo nano /etc/ssh/sshd_config.d/00-hardening.conf` with `PermitRootLogin no`, `PasswordAuthentication no`, `PubkeyAuthentication yes` | |
+| 3 | Server | `sudo sshd -t` | no output |
+| 4 | Server | `sudo systemctl reload ssh` (keep the old session open) | no output |
+| 5 | Local (new window) | `\ssh contabo` | login works |
+| 6 | Local (WSL) | `\ssh -o PubkeyAuthentication=no contabo` | `Permission denied (publickey)` |
+| 7 | Local (WSL) | `\ssh -l root contabo` | `Permission denied (publickey)` |
+
+## Firewall and fail2ban
+| # | Where | Command | Expected |
+|---|---|---|---|
+| 1 | Server | `sudo ufw default deny incoming`, `sudo ufw default allow outgoing` | defaults changed |
+| 2 | Server | `sudo ufw allow 22/tcp` (BEFORE enable) | rule added |
+| 3 | Server | `sudo ufw enable` | firewall active |
+| 4 | Local (new window) | `\ssh contabo` | login works |
+| 5 | Server | `sudo apt install fail2ban` | installed |
+| 6 | Server | `sudo nano /etc/fail2ban/jail.local`: `[sshd]`, `enabled = true`, `maxretry = 3`, `findtime = 10m`, `bantime = 1h` | |
+| 7 | Server | `sudo fail2ban-client -t`, then `sudo systemctl restart fail2ban` | test OK |
+| 8 | Server | `sudo fail2ban-client get sshd bantime` | `3600` |
+
+## Database, service user, release
+| # | Where | Command | Expected |
+|---|---|---|---|
+| 1 | Server | `sudo apt install postgresql python3-venv` | installed |
+| 2 | Server | `PGPASS=$(openssl rand -hex 24)` | no output |
+| 3 | Server | `echo "CREATE ROLE appuser LOGIN PASSWORD '$PGPASS';" \| sudo -u postgres psql` | `CREATE ROLE` |
+| 4 | Server | `sudo -u postgres createdb -O appuser appdb` | no output |
+| 5 | Server | `sudo adduser --system --group --no-create-home --shell /usr/sbin/nologin appsvc` | `id appsvc` shows only its own group |
+| 6 | Server | `sudo mkdir -p /opt/app-sample/release /etc/app-sample` | |
+| 7 | Server | `echo "DATABASE_URL=postgresql+psycopg://appuser:${PGPASS}@localhost:5432/appdb" \| sudo tee /etc/app-sample/app.env > /dev/null` | password not shown |
+| 8 | Server | `sudo chown root:appsvc /etc/app-sample/app.env`, `sudo chmod 640 /etc/app-sample/app.env` | `-rw-r----- root appsvc` |
+| 9 | Build machine -> server | Copy the wheel and `app-bundle.tar.gz` with `scp` to `/tmp`, then move them to `release` | files present |
+| 10 | Server, in `release` | `sudo tar -xzf app-bundle.tar.gz` | files extracted |
+| 11 | Server | `sudo chown -R root:appsvc /opt/app-sample`, `sudo chmod -R g-w,o-rwx /opt/app-sample` | no group write |
+| 12 | Server | `sudo python3 -m venv /opt/app-sample/venv` | venv created |
+| 13 | Server, in `release` | `sudo /opt/app-sample/venv/bin/pip install -c requirements.lock app_sample-0.2.0-py3-none-any.whl` | installed |
+| 14 | Server | `sudo -u appsvc bash -c 'set -a; source /etc/app-sample/app.env; set +a; cd /opt/app-sample/release && /opt/app-sample/venv/bin/alembic upgrade head'` | `Running upgrade` lines |
+
+## systemd service
+| # | Where | Command | Expected |
+|---|---|---|---|
+| 1 | Server | Copy `deploy/app-sample.service` to `/etc/systemd/system/` | file present |
+| 2 | Server | `sudo systemctl daemon-reload` | no output |
+| 3 | Server | `sudo systemctl start app-sample` | `is-active` shows `active` |
+| 4 | Server | `sudo systemctl enable app-sample` | symlink created |
+| 5 | Server | `curl -i http://127.0.0.1:8000/health` | `200 OK` |
+| 6 | Local (WSL) | `\ssh -L 8000:127.0.0.1:8000 contabo`, open `/health` in the browser | `{"status":"ok"}` |
+
+## Final verification
+| # | Command | Expected | OK |
+|---|---|---|---|
+| 1 | `sudo sshd -T \| grep -Ei "permitrootlogin\|passwordauthentication\|pubkeyauthentication"` | `no`, `no`, `yes` | [ x ] |
+| 2 | `sudo ufw status verbose` | active, deny incoming, only `22/tcp` | [ x ] |
+| 3 | `sudo fail2ban-client status sshd` | jail status shown | [ x ] |
+| 4 | `systemctl is-enabled app-sample fail2ban postgresql` | `enabled` three times | [ x ] |
+| 5 | `sudo ss -tlnp` | outside only `:22`; `8000` and `5432` on localhost | [ x ] |
+| 6 | `sudo ls -l /etc/app-sample/app.env` | `-rw-r----- root appsvc` | [ x ] |
+| 7 | `curl -i http://127.0.0.1:8000/health` | `200 OK` | [ x ] |
