@@ -1,0 +1,13 @@
+[Unit]
+Description=app-sample API
+After=network.target postgresql.service
+
+[Service]
+User=appsvc
+WorkingDirectory=/opt/app-sample
+EnvironmentFile=/etc/app-sample/app.env
+ExecStart=/opt/app-sample/venv/bin/uvicorn app_sample.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
